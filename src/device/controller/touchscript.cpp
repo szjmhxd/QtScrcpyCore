@@ -34,9 +34,9 @@ TouchScript::TouchScript(Controller *controller, QObject *parent)
 
 TouchScript::~TouchScript()
 {
-    if (m_replaying) {
-        stopReplay();
-    }
+    // 析构时不补发 UP：此时 Controller 正在销毁，向其投递事件不安全
+    m_timer.stop();
+    m_replaying = false;
 }
 
 bool TouchScript::isRecording() const
