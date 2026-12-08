@@ -15,6 +15,10 @@ Controller::Controller(std::function<qint64(const QByteArray&)> sendData, QStrin
     m_receiver = new Receiver(this);
     Q_ASSERT(m_receiver);
 
+    m_touchScript = new TouchScript(this, this);
+    Q_ASSERT(m_touchScript);
+    connect(m_touchScript, &TouchScript::stateChanged, this, &Controller::touchScriptStateChanged);
+
     updateScript(gameScript);
 }
 
@@ -352,4 +356,58 @@ void Controller::postKeyCodeClick(AndroidKeycode keycode)
     }
     controlEventUp->setInjectKeycodeMsgData(AKEY_EVENT_ACTION_UP, keycode, 0, AMETA_NONE);
     postControlMsg(controlEventUp);
+}
+
+bool Controller::startTouchRecord(const QSize &frameSize)
+{
+    if (m_cameraMode || !m_touchScript || !frameSize.isValid() || frameSize.isEmpty()) {
+        return false;
+    }
+    if (m_touchScript->isReplaying()) {
+        m_touchScript->stopReplay();
+    }
+    m_touchScript->startRecord(frameSize);
+    return true;
+}
+
+QString Controller::stopTouchRecord()
+{
+    if (!m_touchScript) {
+        return QString();
+    }
+    return m_touchScript->stopRecord();
+}
+
+bool Controller::replayTouchScript(const QString &path, const qsc::TouchReplayOptions &options)
+{
+    if (m_cameraMode || !m_touchScript) {
+        return false;
+    }
+    if (m_touchScript->isRecording()) {
+        qWarning() << "touch script: stop recording before replay";
+        return false;
+    }
+    return m_touchScript->replay(path, options);
+}
+
+void Controller::stopTouchReplay()
+{
+    if (m_touchScript) {
+        m_touchScript->stopReplay();
+    }
+}
+
+bool Controller::isTouchRecording() const
+{
+    return m_touchScript && m_touchScript->isRecording();
+}
+
+bool Controller::isTouchReplaying() const
+{
+    return m_touchScript && m_touchScript->isReplaying();
+}
+
+TouchScript *Controller::touchScript() const
+{
+    return m_touchScript.data();
 }

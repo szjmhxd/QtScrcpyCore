@@ -96,6 +96,8 @@ public:
 signals:
     void deviceConnected(bool success, const QString& serial, const QString& deviceName, const QSize& size);
     void deviceDisconnected(QString serial);
+    // 触控脚本 录制/回放 状态变化（recording, replaying）
+    void touchScriptStateChanged(bool recording, bool replaying);
 
 public:
     virtual void setUserData(void* data) = 0;
@@ -147,6 +149,23 @@ public:
 
     virtual void updateScript(QString script) = 0;
     virtual bool isCurrentCustomKeymap() = 0;
+
+    // touch script: record user touches and replay them with randomized position/timing
+    virtual bool startTouchRecord(const QSize &frameSize)
+    {
+        Q_UNUSED(frameSize);
+        return false;
+    }
+    virtual QString stopTouchRecord() { return QString(); }
+    virtual bool replayTouchScript(const QString &path, const TouchReplayOptions &options)
+    {
+        Q_UNUSED(path);
+        Q_UNUSED(options);
+        return false;
+    }
+    virtual void stopTouchReplay() {}
+    virtual bool isTouchRecording() const { return false; }
+    virtual bool isTouchReplaying() const { return false; }
 };
 
 class IDeviceManage : public QObject {

@@ -7,6 +7,7 @@
 #include <QSize>
 
 #include "inputconvertbase.h"
+#include "touchscript.h"
 
 class QTcpSocket;
 class Receiver;
@@ -62,8 +63,18 @@ public:
     void clipboardPaste();
     void postTextInput(QString &text);
 
+    // touch script: record user touches, replay them with randomized position/timing
+    bool startTouchRecord(const QSize &frameSize);
+    QString stopTouchRecord();
+    bool replayTouchScript(const QString &path, const qsc::TouchReplayOptions &options);
+    void stopTouchReplay();
+    bool isTouchRecording() const;
+    bool isTouchReplaying() const;
+    TouchScript *touchScript() const;
+
 signals:
     void grabCursor(bool grab);
+    void touchScriptStateChanged(bool recording, bool replaying);
 
 protected:
     bool event(QEvent *event);
@@ -76,6 +87,7 @@ private:
 private:
     QPointer<Receiver> m_receiver;
     QPointer<InputConvertBase> m_inputConvert;
+    QPointer<TouchScript> m_touchScript;
     std::function<qint64(const QByteArray&)> m_sendData = Q_NULLPTR;
     QSize m_pendingResize;
     bool m_resizeQueued = false;

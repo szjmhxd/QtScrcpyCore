@@ -58,6 +58,15 @@ void InputConvertNormal::mouseEvent(const QMouseEvent *from, const QSize &frameS
         AMOTION_EVENT_ACTION_DOWN == action ? 1.0f : 0.0f);
     sendControlMsg(controlMsg);
 
+    // record primary-finger events for touch script replay (frame coordinates)
+    if (m_controller && m_controller->touchScript()) {
+        m_controller->touchScript()->onUserTouch(
+            action,
+            convertMouseButton(from->button()),
+            convertMouseButtons(from->buttons()),
+            pos.toPoint());
+    }
+
     // pinch-to-zoom / tilt simulation (ported from scrcpy):
     // inject a second "virtual finger" whose position is the drag position
     // mirrored through the center of the screen (on one or both axes).

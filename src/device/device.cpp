@@ -227,6 +227,9 @@ void Device::initSignals()
                 item->grabCursor(grab);
             }
         });
+        connect(m_controller, &Controller::touchScriptStateChanged, this, [this](bool recording, bool replaying){
+            emit touchScriptStateChanged(recording, replaying);
+        });
     }
     if (m_fileHandler) {
         connect(m_fileHandler, &FileHandler::fileHandlerResult, this, [this](FileHandler::FILE_HANDLER_RESULT processResult, bool isApk) {
@@ -848,6 +851,47 @@ bool Device::isCurrentCustomKeymap()
         return false;
     }
     return m_controller->isCurrentCustomKeymap();
+}
+
+bool Device::startTouchRecord(const QSize &frameSize)
+{
+    if (isCameraMode() || !m_controller) {
+        return false;
+    }
+    return m_controller->startTouchRecord(frameSize);
+}
+
+QString Device::stopTouchRecord()
+{
+    if (!m_controller) {
+        return QString();
+    }
+    return m_controller->stopTouchRecord();
+}
+
+bool Device::replayTouchScript(const QString &path, const TouchReplayOptions &options)
+{
+    if (isCameraMode() || !m_controller) {
+        return false;
+    }
+    return m_controller->replayTouchScript(path, options);
+}
+
+void Device::stopTouchReplay()
+{
+    if (m_controller) {
+        m_controller->stopTouchReplay();
+    }
+}
+
+bool Device::isTouchRecording() const
+{
+    return m_controller && m_controller->isTouchRecording();
+}
+
+bool Device::isTouchReplaying() const
+{
+    return m_controller && m_controller->isTouchReplaying();
 }
 
 bool Device::saveFrame(int width, int height, uint8_t* dataRGB32)

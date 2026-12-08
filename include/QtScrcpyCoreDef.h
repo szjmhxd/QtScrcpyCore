@@ -69,5 +69,14 @@ struct DeviceParams {
     QString gameScript = "";          // 游戏映射脚本
     int decodeMode = 0;               // 0=FFmpeg OpenGL (默认), 1=VideoToolbox Metal (Apple Silicon)
 };
-    
+
+// 触控脚本随机回放参数
+struct TouchReplayOptions {
+    double sigmaPx = 6.0;           // 每个手势的位置高斯抖动标准差（像素，0=不抖动）
+    double delayFactorMin = 0.8;    // 事件间隔随机倍率下限
+    double delayFactorMax = 1.3;    // 事件间隔随机倍率上限
+    int extraDelayMaxMs = 200;      // 事件间隔额外随机延迟上限（毫秒，0=不加）
+    quint32 seed = 0;               // 随机种子，0 表示每次回放都不同
+};
+
 }

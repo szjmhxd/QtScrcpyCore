@@ -82,6 +82,14 @@ public:
     void updateScript(QString script) override;
     bool isCurrentCustomKeymap() override;
 
+    // touch script: record user touches, replay with randomized position/timing
+    bool startTouchRecord(const QSize &frameSize) override;
+    QString stopTouchRecord() override;
+    bool replayTouchScript(const QString &path, const TouchReplayOptions &options) override;
+    void stopTouchReplay() override;
+    bool isTouchRecording() const override;
+    bool isTouchReplaying() const override;
+
 private:
     void initSignals();
     bool saveFrame(int width, int height, uint8_t* dataRGB32);
