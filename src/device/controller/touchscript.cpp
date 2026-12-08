@@ -1,3 +1,5 @@
+#include <cmath>
+
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -112,7 +114,8 @@ bool TouchScript::replay(const QString &path, const qsc::TouchReplayOptions &opt
     if (m_options.seed != 0) {
         m_rng.seed(m_options.seed);
     } else {
-        m_rng.seed();
+        // QRandomGenerator::seed() 默认用固定种子，这里用全局生成器取真随机种子
+        m_rng.seed(QRandomGenerator::global()->generate());
     }
 
     // 为每个手势（DOWN 起）预先生成一个整体平移偏移，保证手势形状不变
@@ -246,21 +249,32 @@ QPointF TouchScript::randomOffset()
     if (m_options.sigmaPx <= 0.0) {
         return QPointF(0.0, 0.0);
     }
-    return QPointF(m_rng.generateGaussianDistribution(0.0, m_options.sigmaPx),
-                   m_rng.generateGaussianDistribution(0.0, m_options.sigmaPx));
+    // Box-Muller 变换生成二维高斯偏移（该 Qt 版本的 QRandomGenerator
+    // 没有 generateGaussianDistribution / bounded(double, double)）
+    const double twoPi = 6.28318530717958647692;
+    double u1 = m_rng.generateDouble();
+    while (u1 <= 1e-12) {
+        u1 = m_rng.generateDouble();
+    }
+    const double u2 = m_rng.generateDouble();
+    const double radius = std::sqrt(-2.0 * std::log(u1));
+    const double theta = twoPi * u2;
+    return QPointF(radius * std::cos(theta) * m_options.sigmaPx,
+                   radius * std::sin(theta) * m_options.sigmaPx);
 }
 
 int TouchScript::randomizedDelay(int baseDelayMs)
 {
     double factor = 1.0;
     if (m_options.delayFactorMax > m_options.delayFactorMin && m_options.delayFactorMax > 0.0) {
-        factor = m_rng.bounded(m_options.delayFactorMin, m_options.delayFactorMax);
+        factor = m_options.delayFactorMin
+            + m_rng.generateDouble() * (m_options.delayFactorMax - m_options.delayFactorMin);
     } else if (m_options.delayFactorMin > 0.0) {
         factor = m_options.delayFactorMin;
     }
     int extra = 0;
     if (m_options.extraDelayMaxMs > 0) {
-        extra = static_cast<int>(m_rng.bounded(0.0, static_cast<double>(m_options.extraDelayMaxMs)));
+        extra = static_cast<int>(m_rng.generateDouble() * (m_options.extraDelayMaxMs + 1));
     }
     int delay = static_cast<int>(baseDelayMs * factor) + extra;
     return qMax(delay, 1);
