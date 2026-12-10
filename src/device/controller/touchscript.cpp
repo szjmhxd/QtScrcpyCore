@@ -24,6 +24,38 @@ QString defaultScriptDir()
     }
     return base + "/QtScrcpy/touch";
 }
+
+// 调试日志：qInfo 只有带控制台才有输出，GUI 启动时写文件才能看到
+QString debugLogPath()
+{
+    return defaultScriptDir() + "/replay-debug.log";
+}
+
+void debugLog(const QString &line)
+{
+    qInfo().noquote() << line;
+    QDir().mkpath(defaultScriptDir());
+    QFile f(debugLogPath());
+    if (f.open(QIODevice::Append | QIODevice::Text)) {
+        f.write(QDateTime::currentDateTime().toString("HH:mm:ss.zzz").toUtf8()
+                + " " + line.toUtf8() + "\n");
+        f.close();
+    }
+}
+
+const char *actionName(int action)
+{
+    switch (action) {
+    case AMOTION_EVENT_ACTION_DOWN:
+        return "DOWN";
+    case AMOTION_EVENT_ACTION_UP:
+        return "UP";
+    case AMOTION_EVENT_ACTION_MOVE:
+        return "MOVE";
+    default:
+        return "?";
+    }
+}
 } // namespace
 
 TouchScript::TouchScript(Controller *controller, QObject *parent)
@@ -118,6 +150,25 @@ bool TouchScript::replay(const QString &path, const qsc::TouchReplayOptions &opt
         m_rng.seed(QRandomGenerator::global()->generate());
     }
 
+    // 每次回放清空旧日志，让 replay-debug.log 只对应最近一次运行
+    {
+        QDir().mkpath(defaultScriptDir());
+        QFile f(debugLogPath());
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            f.close();
+        }
+    }
+    debugLog(QString("=== replay start: %1 | events=%2 frame=%3x%4 sigma=%5 factor=[%6,%7] extraMax=%8 seed=%9")
+                 .arg(path)
+                 .arg(m_playEvents.size())
+                 .arg(m_playFrameSize.width())
+                 .arg(m_playFrameSize.height())
+                 .arg(m_options.sigmaPx)
+                 .arg(m_options.delayFactorMin)
+                 .arg(m_options.delayFactorMax)
+                 .arg(m_options.extraDelayMaxMs)
+                 .arg(m_options.seed));
+
     // 为每个手势（DOWN 起）预先生成一个整体平移偏移，保证手势形状不变
     m_offsets.resize(m_playEvents.size());
     QPointF cur(0.0, 0.0);
@@ -128,6 +179,15 @@ bool TouchScript::replay(const QString &path, const qsc::TouchReplayOptions &opt
             hasCur = true;
         }
         m_offsets[i] = hasCur ? cur : QPointF(0.0, 0.0);
+    }
+    for (int i = 0; i < m_playEvents.size(); ++i) {
+        if (AMOTION_EVENT_ACTION_DOWN == m_playEvents[i].action) {
+            debugLog(QString("gesture #%1 at t=%2ms offset=(%3,%4)")
+                         .arg(i)
+                         .arg(m_playEvents[i].t)
+                         .arg(m_offsets[i].x(), 0, 'f', 1)
+                         .arg(m_offsets[i].y(), 0, 'f', 1));
+        }
     }
 
     m_playIndex = 0;
@@ -160,6 +220,9 @@ void TouchScript::stopReplay()
         m_controller->postControlMsg(msg);
         m_pointerDown = false;
     }
+    debugLog(QString("=== replay stopped by user/state at #%1 (of %2)")
+                 .arg(m_playIndex)
+                 .arg(m_playEvents.size()));
     m_replaying = false;
     emit stateChanged(m_recording, false);
 }
@@ -241,6 +304,11 @@ bool TouchScript::load(const QString &path)
         qWarning() << "touch script: empty script" << path;
         return false;
     }
+    debugLog(QString("loaded %1 events from %2 (frame %3x%4)")
+                 .arg(m_playEvents.size())
+                 .arg(path)
+                 .arg(m_playFrameSize.width())
+                 .arg(m_playFrameSize.height()));
     return true;
 }
 
@@ -300,10 +368,18 @@ void TouchScript::onTick()
 
     if (m_playIndex < m_playEvents.size()) {
         const int delta = m_playEvents[m_playIndex].t - m_playEvents[idx].t;
-        scheduleNext(randomizedDelay(delta));
+        const int delay = randomizedDelay(delta);
+        debugLog(QString("  next: #%1 at t=%2ms, script delta=%3ms -> delay=%4ms")
+                     .arg(m_playIndex)
+                     .arg(m_playEvents[m_playIndex].t)
+                     .arg(delta)
+                     .arg(delay));
+        scheduleNext(delay);
     } else {
         // 最后一个事件注入完后留一点时间收尾
-        scheduleNext(randomizedDelay(100));
+        const int delay = randomizedDelay(100);
+        debugLog(QString("  last event injected, finish in %1ms").arg(delay));
+        scheduleNext(delay);
     }
 }
 
@@ -324,8 +400,19 @@ void TouchScript::injectAt(int index)
         AMOTION_EVENT_ACTION_DOWN == e.action ? 1.0f : 0.0f);
     if (m_controller) {
         m_controller->postControlMsg(msg);
+        debugLog(QString("inject #%1 %2 script_t=%3ms raw=(%4,%5) off=(%6,%7) -> (%8,%9)")
+                     .arg(index)
+                     .arg(actionName(e.action))
+                     .arg(e.t)
+                     .arg(e.x)
+                     .arg(e.y)
+                     .arg(m_offsets[index].x(), 0, 'f', 1)
+                     .arg(m_offsets[index].y(), 0, 'f', 1)
+                     .arg(pos.x())
+                     .arg(pos.y()));
     } else {
         delete msg;
+        debugLog(QString("inject #%1 FAILED: controller is null").arg(index));
     }
 
     m_lastPlayPos = pos;
@@ -339,6 +426,9 @@ void TouchScript::finishReplay(bool success, const QString &message)
     m_pointerDown = false;
     emit stateChanged(m_recording, false);
     emit replayFinished(success, message);
+    debugLog(QString("=== replay %1: %2")
+                 .arg(success ? "finished" : "failed")
+                 .arg(message));
     if (success) {
         qInfo() << message;
     }
