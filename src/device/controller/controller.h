@@ -71,6 +71,8 @@ public:
     bool isTouchRecording() const;
     bool isTouchReplaying() const;
     TouchScript *touchScript() const;
+    // 回放截图用的 adb 设备序列号
+    void setTouchScriptSerial(const QString &serial);
 
 signals:
     void grabCursor(bool grab);

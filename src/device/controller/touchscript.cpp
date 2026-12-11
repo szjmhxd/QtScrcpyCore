@@ -1,5 +1,6 @@
 #include <cmath>
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -7,8 +8,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QStandardPaths>
 
+#include "adbprocess.h"
 #include "controlmsg.h"
 #include "controller.h"
 #include "touchscript.h"
@@ -71,6 +74,15 @@ TouchScript::~TouchScript()
     // 析构时不补发 UP：此时 Controller 正在销毁，向其投递事件不安全
     m_timer.stop();
     m_replaying = false;
+    m_shotQueue.clear();
+    if (m_shotProc) {
+        m_shotProc->kill();
+    }
+}
+
+void TouchScript::setSerial(const QString &serial)
+{
+    m_serial = serial;
 }
 
 bool TouchScript::isRecording() const
@@ -168,6 +180,17 @@ bool TouchScript::replay(const QString &path, const qsc::TouchReplayOptions &opt
                  .arg(m_options.delayFactorMax)
                  .arg(m_options.extraDelayMaxMs)
                  .arg(m_options.seed));
+
+    m_shotQueue.clear();
+    if (m_options.screenshots) {
+        m_shotDir = defaultScriptDir() + "/shots/"
+            + QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+        QDir().mkpath(m_shotDir);
+        debugLog(QString("screenshots on -> %1").arg(m_shotDir));
+        queueShot("00_baseline");
+    } else {
+        m_shotDir.clear();
+    }
 
     // 为每个手势（DOWN 起）预先生成一个整体平移偏移，保证手势形状不变
     m_offsets.resize(m_playEvents.size());
@@ -410,6 +433,12 @@ void TouchScript::injectAt(int index)
                      .arg(m_offsets[index].y(), 0, 'f', 1)
                      .arg(pos.x())
                      .arg(pos.y()));
+        if (m_options.screenshots) {
+            queueShot(QString("%1_%2_t%3")
+                          .arg(index, 2, 10, QChar('0'))
+                          .arg(QString::fromLatin1(actionName(e.action)))
+                          .arg(e.t));
+        }
     } else {
         delete msg;
         debugLog(QString("inject #%1 FAILED: controller is null").arg(index));
@@ -432,4 +461,74 @@ void TouchScript::finishReplay(bool success, const QString &message)
     if (success) {
         qInfo() << message;
     }
+}
+
+void TouchScript::queueShot(const QString &fileBase)
+{
+    if (m_shotDir.isEmpty()) {
+        return;
+    }
+    m_shotQueue.append(m_shotDir + "/" + fileBase + ".png");
+    debugLog(QString("shot queued: %1.png").arg(fileBase));
+    startNextShot();
+}
+
+void TouchScript::startNextShot()
+{
+    if (m_shotProc || m_shotQueue.isEmpty()) {
+        return;
+    }
+    const QString adb = qsc::AdbProcess::adbPath();
+    if (adb.isEmpty()) {
+        debugLog("shot FAILED: adb not found, screenshots disabled");
+        m_shotQueue.clear();
+        return;
+    }
+
+    const QString path = m_shotQueue.takeFirst();
+    m_shotProc = new QProcess(this);
+    m_shotProc->setProgram(adb);
+    QStringList args;
+    if (!m_serial.isEmpty()) {
+        args << "-s" << m_serial;
+    }
+    args << "exec-out" << "screencap" << "-p";
+    m_shotProc->setArguments(args);
+
+    connect(m_shotProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, path](int exitCode, QProcess::ExitStatus status) {
+                if (!m_shotProc) {
+                    return;
+                }
+                const QByteArray png = m_shotProc->readAllStandardOutput();
+                const bool valid = status == QProcess::NormalExit && exitCode == 0
+                    && png.size() > 8
+                    && static_cast<unsigned char>(png.at(0)) == 0x89;
+                if (valid) {
+                    QFile f(path);
+                    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                        f.write(png);
+                        f.close();
+                        debugLog(QString("shot saved: %1 (%2 bytes)").arg(path).arg(png.size()));
+                    } else {
+                        debugLog(QString("shot FAILED: cannot write %1").arg(path));
+                    }
+                } else {
+                    const QString err = QString::fromUtf8(m_shotProc->readAllStandardError()).trimmed();
+                    debugLog(QString("shot FAILED: %1 exit=%2 %3").arg(path).arg(exitCode).arg(err));
+                }
+                m_shotProc->deleteLater();
+                m_shotProc = nullptr;
+                startNextShot();
+            });
+    connect(m_shotProc, &QProcess::errorOccurred, this, [this, path](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return; // crash 等会跟着 finished 走，这里只处理启动失败
+        }
+        debugLog(QString("shot FAILED: adb cannot start (%1)").arg(path));
+        m_shotProc->deleteLater();
+        m_shotProc = nullptr;
+        m_shotQueue.clear();
+    });
+    m_shotProc->start();
 }

@@ -5,12 +5,14 @@
 #include <QPointF>
 #include <QRandomGenerator>
 #include <QSize>
+#include <QStringList>
 #include <QTimer>
 #include <QVector>
 
 #include "QtScrcpyCoreDef.h"
 
 class Controller;
+class QProcess;
 
 // 录制用户触控事件（帧坐标 + 相对时间戳），并支持带随机化的回放：
 //  - 位置抖动：每个手势（DOWN 到 UP）整体平移同一个高斯偏移，保持手势形状不变
@@ -38,6 +40,9 @@ public:
     bool replay(const QString &path, const qsc::TouchReplayOptions &options);
     void stopReplay();
 
+    // 回放截图用的设备序列号（adb -s），空表示单设备
+    void setSerial(const QString &serial);
+
 signals:
     void stateChanged(bool recording, bool replaying);
     void replayFinished(bool success, const QString &message);
@@ -61,6 +66,10 @@ private:
     void injectAt(int index);
     void finishReplay(bool success, const QString &message);
 
+    // adb 截图：串行队列，异步执行，不阻塞回放定时器
+    void queueShot(const QString &fileBase);
+    void startNextShot();
+
     Controller *m_controller = nullptr;
 
     // record state
@@ -81,6 +90,12 @@ private:
     QRandomGenerator m_rng;
     QTimer m_timer;
     QString m_playPath;
+
+    // screenshot state
+    QString m_serial;
+    QString m_shotDir;
+    QStringList m_shotQueue;
+    QProcess *m_shotProc = nullptr;
 };
 
 #endif // TOUCHSCRIPT_H

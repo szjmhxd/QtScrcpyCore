@@ -411,3 +411,10 @@ TouchScript *Controller::touchScript() const
 {
     return m_touchScript.data();
 }
+
+void Controller::setTouchScriptSerial(const QString &serial)
+{
+    if (m_touchScript) {
+        m_touchScript->setSerial(serial);
+    }
+}

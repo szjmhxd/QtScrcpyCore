@@ -77,6 +77,7 @@ struct TouchReplayOptions {
     double delayFactorMax = 1.3;    // 事件间隔随机倍率上限
     int extraDelayMaxMs = 200;      // 事件间隔额外随机延迟上限（毫秒，0=不加）
     quint32 seed = 0;               // 随机种子，0 表示每次回放都不同
+    bool screenshots = true;        // 回放时每个事件用 adb 截一张图，存到 touch/shots/ 供分析
 };
 
 }

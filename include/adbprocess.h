@@ -24,6 +24,8 @@ public:
     virtual ~AdbProcess();
 
     static void setAdbPath(const QString& adbPath);
+    // 解析后的 adb 可执行文件路径（env QTSCRCPY_ADB_PATH -> 配置 -> 程序目录）
+    static QString adbPath();
 
     void execute(const QString &serial, const QStringList &args);
     void forward(const QString &serial, quint16 localPort, const QString &deviceSocketName);
