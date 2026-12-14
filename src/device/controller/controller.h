@@ -73,6 +73,8 @@ public:
     TouchScript *touchScript() const;
     // 回放截图用的 adb 设备序列号
     void setTouchScriptSerial(const QString &serial);
+    // 回放截图优先截解码帧（零 USB 延迟）
+    void setFrameShotter(std::function<QImage()> shotter);
 
 signals:
     void grabCursor(bool grab);

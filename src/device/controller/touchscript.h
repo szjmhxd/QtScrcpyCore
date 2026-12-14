@@ -2,12 +2,15 @@
 #define TOUCHSCRIPT_H
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QPointF>
 #include <QRandomGenerator>
 #include <QSize>
 #include <QStringList>
 #include <QTimer>
 #include <QVector>
+
+#include <functional>
 
 #include "QtScrcpyCoreDef.h"
 
@@ -43,6 +46,9 @@ public:
     // 回放截图用的设备序列号（adb -s），空表示单设备
     void setSerial(const QString &serial);
 
+    // 截当前解码帧（Device 提供）。返回空图表示不可用，回退到 adb 截图
+    void setFrameShotter(std::function<QImage()> shotter);
+
 signals:
     void stateChanged(bool recording, bool replaying);
     void replayFinished(bool success, const QString &message);
@@ -69,6 +75,8 @@ private:
     // adb 截图：串行队列，异步执行，不阻塞回放定时器
     void queueShot(const QString &fileBase);
     void startNextShot();
+    // 帧截图存盘：丢给独立线程，PNG 压缩不堵回放
+    void saveFrameAsync(const QImage &img, const QString &path);
 
     Controller *m_controller = nullptr;
 
@@ -96,6 +104,7 @@ private:
     QString m_shotDir;
     QStringList m_shotQueue;
     QProcess *m_shotProc = nullptr;
+    std::function<QImage()> m_frameShot;
 };
 
 #endif // TOUCHSCRIPT_H

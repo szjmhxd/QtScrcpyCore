@@ -418,3 +418,10 @@ void Controller::setTouchScriptSerial(const QString &serial)
         m_touchScript->setSerial(serial);
     }
 }
+
+void Controller::setFrameShotter(std::function<QImage()> shotter)
+{
+    if (m_touchScript) {
+        m_touchScript->setFrameShotter(std::move(shotter));
+    }
+}

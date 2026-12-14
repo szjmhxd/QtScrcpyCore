@@ -78,6 +78,20 @@ Device::Device(DeviceParams params, QObject *parent) : IDevice(parent), m_params
         }, m_params.gameScript, this);
         m_controller->setCameraMode(isCameraMode());
         m_controller->setTouchScriptSerial(m_params.serial);
+        // 回放截图：直接截当前解码帧，比 adb screencap 快两个量级且时间点准确
+        m_controller->setFrameShotter([this]() -> QImage {
+            if (!m_decoder) {
+                return QImage();
+            }
+            QImage captured;
+            m_decoder->peekFrame([&captured](int width, int height, uint8_t *dataRGB32) {
+                if (dataRGB32 && width > 0 && height > 0) {
+                    // peekFrame 的 buffer 在回调返回后释放，必须深拷贝
+                    captured = QImage(dataRGB32, width, height, QImage::Format_RGB32).copy();
+                }
+            });
+            return captured;
+        });
     }
 
     m_stream = new Demuxer(this);

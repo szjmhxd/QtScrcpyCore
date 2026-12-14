@@ -8,8 +8,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
 #include <QProcess>
+#include <QRunnable>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 #include "adbprocess.h"
 #include "controlmsg.h"
@@ -37,6 +40,9 @@ QString debugLogPath()
 void debugLog(const QString &line)
 {
     qInfo().noquote() << line;
+    // GUI 线程和截图存盘线程都会写，加锁防交错
+    static QMutex logMutex;
+    QMutexLocker lock(&logMutex);
     QDir().mkpath(defaultScriptDir());
     QFile f(debugLogPath());
     if (f.open(QIODevice::Append | QIODevice::Text)) {
@@ -59,6 +65,33 @@ const char *actionName(int action)
         return "?";
     }
 }
+
+// PNG 存盘任务：丢线程池，避免阻塞回放定时器
+class SaveShotTask : public QRunnable
+{
+public:
+    SaveShotTask(const QImage &img, const QString &path)
+        : m_img(img)
+        , m_path(path)
+    {
+    }
+
+    void run() override
+    {
+        if (m_img.save(m_path, "PNG")) {
+            debugLog(QString("shot saved: %1 (%2x%3)")
+                         .arg(m_path)
+                         .arg(m_img.width())
+                         .arg(m_img.height()));
+        } else {
+            debugLog(QString("shot FAILED: cannot write %1").arg(m_path));
+        }
+    }
+
+private:
+    QImage m_img;
+    QString m_path;
+};
 } // namespace
 
 TouchScript::TouchScript(Controller *controller, QObject *parent)
@@ -78,11 +111,18 @@ TouchScript::~TouchScript()
     if (m_shotProc) {
         m_shotProc->kill();
     }
+    // 等待在途的 PNG 存盘任务，避免进程退出时线程还在写文件
+    QThreadPool::globalInstance()->waitForDone(3000);
 }
 
 void TouchScript::setSerial(const QString &serial)
 {
     m_serial = serial;
+}
+
+void TouchScript::setFrameShotter(std::function<QImage()> shotter)
+{
+    m_frameShot = std::move(shotter);
 }
 
 bool TouchScript::isRecording() const
@@ -468,9 +508,27 @@ void TouchScript::queueShot(const QString &fileBase)
     if (m_shotDir.isEmpty()) {
         return;
     }
-    m_shotQueue.append(m_shotDir + "/" + fileBase + ".png");
+    const QString path = m_shotDir + "/" + fileBase + ".png";
+
+    // 优先截解码帧：同步拷贝约 10ms，存盘走后台线程，不拖慢回放时序
+    if (m_frameShot) {
+        const QImage img = m_frameShot();
+        if (!img.isNull()) {
+            debugLog(QString("frame shot: %1").arg(fileBase));
+            saveFrameAsync(img, path);
+            return;
+        }
+        debugLog(QString("frame shot unavailable (%1), fallback to adb").arg(fileBase));
+    }
+
+    m_shotQueue.append(path);
     debugLog(QString("shot queued: %1.png").arg(fileBase));
     startNextShot();
+}
+
+void TouchScript::saveFrameAsync(const QImage &img, const QString &path)
+{
+    QThreadPool::globalInstance()->start(new SaveShotTask(img, path));
 }
 
 void TouchScript::startNextShot()
