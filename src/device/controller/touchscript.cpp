@@ -474,10 +474,18 @@ void TouchScript::injectAt(int index)
                      .arg(pos.x())
                      .arg(pos.y()));
         if (m_options.screenshots) {
-            queueShot(QString("%1_%2_t%3")
-                          .arg(index, 2, 10, QChar('0'))
-                          .arg(QString::fromLatin1(actionName(e.action)))
-                          .arg(e.t));
+            const QString fileBase = QString("%1_%2_t%3")
+                                         .arg(index, 2, 10, QChar('0'))
+                                         .arg(QString::fromLatin1(actionName(e.action)))
+                                         .arg(e.t);
+            queueShot(fileBase);
+            // 300ms 后补拍一张：注入瞬间的帧受视频延迟影响，显示的其实是上一击的效果；
+            // 延迟帧才能直接拍到本击生效后的画面
+            QTimer::singleShot(300, this, [this, fileBase]() {
+                if (m_replaying || !m_shotDir.isEmpty()) {
+                    queueShot(fileBase + "_late");
+                }
+            });
         }
     } else {
         delete msg;
