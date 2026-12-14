@@ -72,12 +72,14 @@ struct DeviceParams {
 
 // 触控脚本随机回放参数
 struct TouchReplayOptions {
-    double sigmaPx = 6.0;           // 每个手势的位置高斯抖动标准差（像素，0=不抖动）
+    double sigmaPx = 3.0;           // 每个手势的位置高斯抖动标准差（像素，0=不抖动）
     double delayFactorMin = 0.8;    // 事件间隔随机倍率下限
     double delayFactorMax = 1.3;    // 事件间隔随机倍率上限
     int extraDelayMaxMs = 200;      // 事件间隔额外随机延迟上限（毫秒，0=不加）
     quint32 seed = 0;               // 随机种子，0 表示每次回放都不同
     bool screenshots = true;        // 回放时每个事件用 adb 截一张图，存到 touch/shots/ 供分析
+    int repeatClicks = 3;           // 每次点击后自动补的快速点击次数（0=不补）
+    int repeatIntervalMs = 50;      // 补点之间的固定间隔（毫秒，不参与随机化）
 };
 
 }

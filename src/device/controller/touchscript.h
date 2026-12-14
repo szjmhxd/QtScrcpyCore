@@ -61,6 +61,7 @@ private:
         int buttons = 0;      // AndroidMotioneventButtons
         int x = 0;
         int y = 0;
+        bool synth = false;   // 回放时自动补的快速点击（延迟固定，不参与随机化；不写入脚本文件）
     };
 
     QString save() const;

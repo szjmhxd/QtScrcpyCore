@@ -210,6 +210,55 @@ bool TouchScript::replay(const QString &path, const qsc::TouchReplayOptions &opt
             f.close();
         }
     }
+
+    // 每次点击（DOWN→UP）后自动补 N 次快速点击，固定间隔不随机；
+    // 后续原始事件整体后移补点占用的时间，保持原脚本节奏
+    if (m_options.repeatClicks > 0 && m_options.repeatIntervalMs > 0) {
+        QVector<Event> expanded;
+        expanded.reserve(m_playEvents.size() * 2);
+        int shift = 0;
+        int bursts = 0;
+        for (int i = 0; i < m_playEvents.size(); ++i) {
+            Event e = m_playEvents[i];
+            e.t += shift;
+            expanded.append(e);
+            const bool isTap = AMOTION_EVENT_ACTION_DOWN == m_playEvents[i].action
+                && i + 1 < m_playEvents.size()
+                && AMOTION_EVENT_ACTION_UP == m_playEvents[i + 1].action;
+            if (!isTap) {
+                continue;
+            }
+            Event up = m_playEvents[i + 1];
+            up.t += shift;
+            expanded.append(up);
+            ++i;
+            ++bursts;
+            // 补点：从原 UP 起每 interval 一次 DOWN，短按 30ms 后 UP，互不重叠
+            int t = up.t;
+            for (int k = 0; k < m_options.repeatClicks; ++k) {
+                t += m_options.repeatIntervalMs;
+                Event d = e;
+                d.t = t;
+                d.synth = true;
+                expanded.append(d);
+                t += 30;
+                Event u = up;
+                u.t = t;
+                u.synth = true;
+                expanded.append(u);
+            }
+            shift = t - up.t;
+        }
+        if (bursts > 0) {
+            debugLog(QString("repeat clicks: +%1 x %2ms after each of %3 taps -> %4 events")
+                         .arg(m_options.repeatClicks)
+                         .arg(m_options.repeatIntervalMs)
+                         .arg(bursts)
+                         .arg(expanded.size()));
+            m_playEvents = expanded;
+        }
+    }
+
     debugLog(QString("=== replay start: %1 | events=%2 frame=%3x%4 sigma=%5 factor=[%6,%7] extraMax=%8 seed=%9")
                  .arg(path)
                  .arg(m_playEvents.size())
@@ -238,7 +287,10 @@ bool TouchScript::replay(const QString &path, const qsc::TouchReplayOptions &opt
     bool hasCur = false;
     for (int i = 0; i < m_playEvents.size(); ++i) {
         if (AMOTION_EVENT_ACTION_DOWN == m_playEvents[i].action) {
-            cur = randomOffset();
+            // 补点（synth）复用父手势的偏移，保证补点落在同一位置
+            if (!m_playEvents[i].synth) {
+                cur = randomOffset();
+            }
             hasCur = true;
         }
         m_offsets[i] = hasCur ? cur : QPointF(0.0, 0.0);
@@ -431,12 +483,15 @@ void TouchScript::onTick()
 
     if (m_playIndex < m_playEvents.size()) {
         const int delta = m_playEvents[m_playIndex].t - m_playEvents[idx].t;
-        const int delay = randomizedDelay(delta);
-        debugLog(QString("  next: #%1 at t=%2ms, script delta=%3ms -> delay=%4ms")
+        // 补点（synth）的间隔固定，不参与随机化
+        const bool synthNext = m_playEvents[m_playIndex].synth;
+        const int delay = synthNext ? delta : randomizedDelay(delta);
+        debugLog(QString("  next: #%1 at t=%2ms, script delta=%3ms -> delay=%4%5")
                      .arg(m_playIndex)
                      .arg(m_playEvents[m_playIndex].t)
                      .arg(delta)
-                     .arg(delay));
+                     .arg(delay)
+                     .arg(synthNext ? " (synth fixed)" : QString()));
         scheduleNext(delay);
     } else {
         // 最后一个事件注入完后留一点时间收尾
@@ -473,7 +528,7 @@ void TouchScript::injectAt(int index)
                      .arg(m_offsets[index].y(), 0, 'f', 1)
                      .arg(pos.x())
                      .arg(pos.y()));
-        if (m_options.screenshots) {
+        if (m_options.screenshots && !e.synth) {
             const QString fileBase = QString("%1_%2_t%3")
                                          .arg(index, 2, 10, QChar('0'))
                                          .arg(QString::fromLatin1(actionName(e.action)))
